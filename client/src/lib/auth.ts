@@ -1,3 +1,4 @@
+import type { Account } from '@/components/session-provider'
 import type { MeResponse } from '@/lib/api/me'
 import { BRANDS } from '@/lib/config'
 import type { Brand, Role } from '@/lib/types'
@@ -58,4 +59,10 @@ export function canAtLocation(
         (p.scope === 'brand' && p.brandId === location.brandId) ||
         (p.scope === 'location' && p.locationId === locationId)),
   )
+}
+
+export function peopleLocations(account: Pick<Account, 'brands' | 'locations' | 'permissions'>, brand: Brand) {
+  const brandId = account.brands.find(b => b.slug === brand)?.id
+  return account.locations.filter(l => l.brandId === brandId &&
+    canAtLocation(account, 'users.invite', l.id) && canAtLocation(account, 'role_assignments.manage', l.id))
 }

@@ -19,6 +19,7 @@ export function createPeopleRouter({ pool, requireAuth, deliver }: {
   router.get('/locations/:locationId/invitations', requireAuth, controller.listInvitations)
   router.post('/invitations/accept', requireAuth, controller.acceptInvitation)
   router.delete('/locations/:locationId/invitations/:id', requireAuth, controller.cancelInvitation)
+  router.get('/locations/:locationId/members', requireAuth, controller.listMembers)
   router.delete('/locations/:locationId/members/:userId', requireAuth, controller.removeMember)
 
   const handleError: ErrorRequestHandler = (err, _req, res, next) => {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { RequestHandler } from 'express'
 import type { Pool } from 'pg'
 import { createAuthClient } from '../auth/bearer-token.js'
-import { queryAsUser } from '../db/transaction.js'
+import { queryAsUser, withUserTransaction } from '../db/transaction.js'
 import { isUuid } from '../validation/uuid.js'
 
 export type DeliverInvitation = (email: string, redirect: URL) => Promise<void>
@@ -71,6 +71,26 @@ export function createPeopleController(pool: Pool, deliver: DeliverInvitation = 
     return res.sendStatus(204)
   }
 
+  const listMembers: RequestHandler = async (req, res) => {
+    const members = await withUserTransaction(pool, res.locals.actorId, async db => {
+      const scope = await db.query(
+        "SELECT 1 FROM identity_access.current_location_ids_with('role_assignments.manage') AS l(id) WHERE l.id = $1",
+        [req.params.locationId],
+      )
+      if (!scope.rowCount) return null
+      const { rows } = await db.query(`
+        SELECT u.id, u.full_name AS "fullName", u.email, r.key AS role
+        FROM public.user_locations ul
+        JOIN public.users u ON u.id = ul.user_id
+        JOIN public.roles r ON r.id = ul.role_id
+        WHERE ul.location_id = $1 AND u.is_active
+        ORDER BY u.full_name, u.id`, [req.params.locationId])
+      return rows
+    })
+    if (!members) return res.status(403).json({ error: { message: 'Access denied.' } })
+    return res.json({ members })
+  }
+
   const removeMember: RequestHandler = async (req, res) => {
     if (!isUuid(req.params.userId)) return res.status(400).json({ error: { message: 'Invalid user ID.' } })
     await queryAsUser(pool, res.locals.actorId, 'SELECT identity_access.remove_invited_member($1,$2,$3)',
@@ -78,5 +98,5 @@ export function createPeopleController(pool: Pool, deliver: DeliverInvitation = 
     return res.sendStatus(204)
   }
 
-  return { inviteEmployee, listInvitations, acceptInvitation, cancelInvitation, removeMember }
+  return { inviteEmployee, listInvitations, acceptInvitation, cancelInvitation, listMembers, removeMember }
 }

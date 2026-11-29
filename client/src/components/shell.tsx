@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
+import { peopleLocations } from '@/lib/auth'
 import { Ic } from '@/components/icons'
 import { BRANDS, ROLES, getNavItems } from '@/lib/config'
 import { type Brand, type Role, type Screen } from '@/lib/types'
@@ -20,7 +21,7 @@ export function Shell({
   /** Real signed-in user. Absent in the demo, which shows a role switcher and placeholder names. */
   account?: Account
 }) {
-  const navItems = getNavItems(role)
+  const navItems = getNavItems(role, !!account && peopleLocations(account, brand).length > 0)
   // Mobile account menu (role switch + sign out), opened from the avatar in the mobile header
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -48,6 +49,7 @@ export function Shell({
     dashboard: <Ic.Dashboard />,
     knowledge: <Ic.Knowledge />,
     tasks: <Ic.Tasks />,
+    people: <Ic.Building />,
     training: <Ic.Training />,
     compliance: <Ic.Compliance />,
   }[id] ?? null)

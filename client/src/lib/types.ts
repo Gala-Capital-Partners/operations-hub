@@ -1,6 +1,6 @@
 export type Role = 'corporate' | 'brand' | 'manager' | 'employee'
 export type Brand = 'burgercraft' | 'tacoverde'
-export type Screen = 'login' | 'dashboard' | 'knowledge' | 'tasks' | 'training' | 'compliance'
+export type Screen = 'login' | 'dashboard' | 'knowledge' | 'tasks' | 'training' | 'compliance' | 'people'
 export type NavItem = { id: Screen; label: string; roles: Role[] }
 export type Recurrence = 'none' | 'daily' | 'weekly'
 
