@@ -82,3 +82,10 @@ it('routes invitation cancellation and membership removal to their respective wr
   await request(app).delete(`/api/locations/${id}/members/${token}`).set('Authorization', 'Bearer test').expect(204)
   expect(query).toHaveBeenCalledWith(expect.stringContaining('remove_invited_member'), [token, id, expect.any(String)])
 })
+
+it('denies a roster request outside the caller’s management scope before reading members', async () => {
+  const { app, query } = setup()
+  await request(app).get(`/api/locations/${id}/members`).set('Authorization', 'Bearer test').expect(403)
+  expect(query).toHaveBeenCalledWith(expect.stringContaining("current_location_ids_with('role_assignments.manage')"), [id])
+  expect(query).not.toHaveBeenCalledWith(expect.stringContaining('JOIN public.users'), expect.anything())
+})
