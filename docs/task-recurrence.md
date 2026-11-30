@@ -152,6 +152,23 @@ The disposable concurrency harness also checks duplicate generation across calls
   writes remain denied. Creation and scheduled runs both use the shared generator. See
   [task completion](task-completion.md).
 
+## Editing an active definition
+
+Each occurrence records its definition revision. A future completion from an older
+revision can be reopened once its scheduled day arrives at the store. Until then,
+reopening it returns HTTP 409, preserving the completed snapshot.
+
+Managers can revise a definition within its existing brand or store scope. Saving a
+changed definition cancels future open occurrences and generates the revised schedule
+through the end of the normal seven-day window. Each store keeps its local edit day,
+earlier dates and all completed occurrences. The nightly scheduler observes the same
+cutoff. A stale revision returns HTTP 409 so the manager can reload the current fields.
+
+A completed future occurrence still owns its original slot. For example, if a store
+already completed tomorrow’s 10:00 task and a manager moves it to 11:00, tomorrow’s
+checklist shows the completed 10:00 entry and the new open 11:00 entry. An edit that
+keeps the same slot preserves just the completed entry there.
+
 ## Ownership and scope
 
 GCP's kickoff calls for RRULE recurrence through a library and an idempotent
@@ -227,8 +244,7 @@ instance, preserving historical snapshots when definitions or locations change.
 Materialization must check active definitions, brands, and locations; enforce
 location-specific targets; and use an authorized database write path. Repeated
 and concurrent runs must avoid duplicate instances without overwriting existing
-snapshots, completion state, or history. Define future-instance edits,
-cancellation, timezone changes, retries, and missed-run recovery with the team.
+snapshots, completion state, or history. For schedule changes, apply the store-local edit cutoff described above.
 
 ## Verification and remaining work
 
@@ -262,9 +278,7 @@ UTC offsets when constructing occurrence identity.
 
 On retries, calculate the same scheduled instant and preserve existing rows and
 snapshots. A schedule or timezone edit that changes instants may create different
-keys; uniqueness alone cannot reconcile already-generated future tasks. Define
-that edit/cancellation behavior before enabling writers. Controlled writes must
-also prevent unintended mixtures of all-day and timed occurrences for one schedule.
+keys; uniqueness alone cannot reconcile already-generated future tasks. The edit transaction cancels superseded open slots before regenerating the schedule.
 
 `task_occurrence_verification.sql` covers multiple daily occurrences, duplicate
 instants, all-day uniqueness, local-date consistency, session-timezone independence,
@@ -277,9 +291,7 @@ end-to-end scheduler idempotency.
 row updates, invalid/duplicate/NULL/multidimensional times, deadline restrictions,
 and denied runtime access. Existing definition RLS and write restrictions apply
 to the new columns. No separate table, cross-row validator, or deferred schedule
-trigger is used. Future controlled APIs must address stale edits (for example,
-optimistic version checks): row constraints prevent invalid schedules, not lost
-updates. The array has no per-slot IDs or metadata; those would warrant revisiting
+trigger is used. The edit API uses a revision check to prevent lost updates. The array has no per-slot IDs or metadata; those would warrant revisiting
 a child-table model.
 
 The materializer maps `schedule_mode = 'all_day'` to `is_all_day_snapshot = true`,

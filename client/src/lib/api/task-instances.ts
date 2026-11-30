@@ -63,7 +63,8 @@ const FRIENDLY: Record<string, string> = {
   INVALID_TASK_INPUT: 'That reading is outside the allowed range.',
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Authenticated JSON request to the backend; shared by the task API clients. */
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getAccessToken()
   if (!token) throw new TaskApiError('Your session has ended. Please sign in again.', 401)
 

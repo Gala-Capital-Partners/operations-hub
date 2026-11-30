@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Ring } from '@/components/charts'
 import { Ic } from '@/components/icons'
 import type { Account } from '@/components/session-provider'
+import { TaskDefinitionEditor } from '@/components/tasks/task-definition-editor'
 import { TaskInstanceDialog } from '@/components/tasks/task-instance-dialog'
 import { useTaskInstances } from '@/hooks/use-task-instances'
 import { addDays, localTimeOf, localToday, taskInstancesApi, type TaskInstance } from '@/lib/api/task-instances'
@@ -25,7 +26,7 @@ function whenLabel(task: TaskInstance) {
 /**
  * Tasks screen for signed-in (Supabase) users: real task instances from
  * GET /api/task-instances for one location and store-local day, with complete and
- * reopen through the API. Creating or editing task templates has no API yet.
+ * reopen through the API.
  */
 export function TasksDbScreen({ account, brand }: { account: Account; brand: Brand }) {
   const brandId = account.brands.find(b => b.slug === brand)?.id
@@ -177,6 +178,9 @@ export function TasksDbScreen({ account, brand }: { account: Account; brand: Bra
 
       {view === 'mytasks' && (
         <>
+          {canAtLocation(account, 'tasks.manage', location.id) &&
+            <TaskDefinitionEditor key={location.id} brandId={location.brandId} locationId={location.id}
+              locationName={location.name} onSaved={reload} />}
           {/* Location + day controls */}
           <div className="bg-white rounded-xl border border-stone-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
             {locations.length > 1 && (
@@ -265,7 +269,6 @@ export function TasksDbScreen({ account, brand }: { account: Account; brand: Bra
                 )
               })}
 
-              <p className="text-xs text-stone-400 text-center">Creating and editing task templates isn&apos;t available yet.</p>
             </>
           )}
         </>
