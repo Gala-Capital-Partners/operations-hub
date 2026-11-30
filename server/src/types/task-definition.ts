@@ -36,6 +36,7 @@ export type TaskDefinitionRow = {
   is_active: boolean;
   created_at: Date;
   updated_at: Date;
+  edit_revision?: number;
 };
 
 /** Row returned by public.deactivate_task_definition. */

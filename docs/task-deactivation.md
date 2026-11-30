@@ -44,9 +44,9 @@ The listing response (`GET /api/task-instances`) now includes each task's
   the manager summary, and rejected by complete/reopen (`409`).
 - **Audit:** `task_definitions.deactivated_at` / `deactivated_by` record who and
   when; a repeat call keeps the original values.
-- Reactivation is not supported yet. Cancelled rows also block regeneration of
-  the same occurrence (`ON CONFLICT DO NOTHING`), so reactivation will need its
-  own rule.
+- Deactivation is permanent through the current API. The inactive definition
+  stops generation. A cancelled occurrence releases its slot, allowing an edit
+  to an active definition to generate a replacement at the same time.
 
 ## Database
 
@@ -55,7 +55,7 @@ Migration `20261125000000_add_task_definition_deactivation.sql`:
 - Adds the audit/cancellation columns with pair CHECKs, and
   `cancelled_at IS NULL OR completed_at IS NULL`.
 - `public.deactivate_task_definition(uuid)` (runtime only) is owned by the new
-  NOLOGIN `operations_hub_deactivation_writer`, which can update only
+  NOLOGIN `operations_hub_deactivation_writer`, which this migration grants permission to update
   `is_active`, `deactivated_at`, `deactivated_by` and `cancelled_at`,
   `cancelled_by`.
 - Lock order: organization advisory lock, then a per-definition advisory lock,

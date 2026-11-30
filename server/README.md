@@ -99,6 +99,22 @@ Errors use `{"error":{"message":"..."}}`. The profile error also includes a code
 
 Clients should obtain a fresh token or prompt sign-in for 401, show an application-access message for 403, and offer retry for service failures. Never interpret an authentication-service failure as a successful login.
 
+## Edit a task definition
+
+On the Tasks screen, select a store and open **Edit task definitions**. A manager can
+edit active definitions in their management scope, including definitions with no occurrence
+today. Brand-wide edits affect all target stores. The target brand and store stay fixed.
+
+`GET /api/task-definitions?brandId=<uuid>&locationId=<uuid>` returns `{ definitions }` with
+the current fields and integer revision. `PUT /api/task-definitions/:id` accepts the full
+creation payload plus that revision. A successful save returns the updated definition.
+A stale revision or inactive definition returns 409. Reload before editing again.
+
+The edit transaction cancels future open snapshots, keeps past days, each store’s local
+today, and all completed occurrences, then regenerates matching slots in the normal
+seven-day window. The nightly job uses the same cutoff and fills later dates as they
+enter the window. Apply the edit migration before deploying this API.
+
 ## Create a task definition
 
 `POST /api/task-definitions` requires a verified Bearer token and a JSON body.

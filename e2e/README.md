@@ -87,3 +87,8 @@ configured, stop it first so Playwright starts a client in the right mode.
   so the tests check that they render and are access-controlled, not their numbers.
 - Failed runs keep a screenshot, video and trace in `test-results/`
   (`npx playwright show-trace <path-to-trace.zip>` replays the run step by step).
+
+The task-definition editing scenario creates a recurring definition and edits its
+future schedule. Use a disposable seeded local stack with the edit migration.
+From this directory, run
+`E2E_SUPABASE=1 E2E_DEFINITION_EDIT=1 npx playwright test supabase-definition-edit`.

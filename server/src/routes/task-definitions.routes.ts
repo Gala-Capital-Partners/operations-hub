@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import { type Pool } from 'pg';
 import {
   createTaskDefinitionController,
+  listEditableDefinitionsController,
   createTaskDefinitionDeactivateController,
 } from '../controller/task-definitions.controller.js';
 
@@ -39,6 +40,18 @@ export function createTaskDefinitionRouter(
     }
     next();
   }, createTaskDefinition);
+
+  router.get(
+    '/',
+    deps.requireAuth,
+    listEditableDefinitionsController(deps.pool)
+  );
+  router.put(
+    '/:id',
+    deps.requireAuth,
+    requireJsonIfBody,
+    createTaskDefinitionController(deps.pool, 'edit')
+  );
   router.post(
     '/:id/deactivate',
     deps.requireAuth,

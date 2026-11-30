@@ -7,7 +7,7 @@ import { createTaskDefinitionController } from '../src/controller/task-definitio
 // Only the PostgreSQL client is substituted; SQL authorization is tested separately.
 afterEach(() => vi.useRealTimers());
 
-function fixture(failGeneration = false, startDate = '2026-11-01') {
+function fixture(failGeneration = false, startDate = '2026-11-01', operation: 'create' | 'edit' = 'create') {
   const body = {
     brandId: '11111111-1111-4111-8111-111111111111',
     locationId: '22222222-2222-4222-8222-222222222222',
@@ -39,6 +39,7 @@ function fixture(failGeneration = false, startDate = '2026-11-01') {
     updated_at: new Date(),
   };
   const query = vi.fn(async (sql: string, _values?: unknown[]) => {
+    if (sql.includes('public.edit_task_definition')) return { rows: [{ ...row, edit_revision: 1 }] };
     if (sql.includes('public.create_task_definition')) return { rows: [row] };
     if (sql.includes('public.task_definition_generation_input'))
       return {
@@ -63,7 +64,7 @@ function fixture(failGeneration = false, startDate = '2026-11-01') {
   const pool = {
     connect: vi.fn().mockResolvedValue({ query, release }),
   } as unknown as Pool;
-  const req = { body } as Request;
+  const req = { body: operation === 'edit' ? { ...body, revision: 0 } : body, params: { id: row.id } } as unknown as Request;
   const res = { locals: { actorId: 'actor' }, status: vi.fn(), json: vi.fn() };
   res.status.mockReturnValue(res);
   return {
@@ -71,7 +72,7 @@ function fixture(failGeneration = false, startDate = '2026-11-01') {
     release,
     req,
     res,
-    controller: createTaskDefinitionController(pool),
+    controller: createTaskDefinitionController(pool, operation),
   };
 }
 
@@ -128,4 +129,12 @@ describe('definition creation with initial generation', () => {
     )!;
     expect(call[1]![1]).toEqual([]);
   });
+});
+
+it('rolls back the definition edit and cancellations if replacement generation fails', async () => {
+  const f = fixture(true, '2026-11-01', 'edit');
+  await expect(f.controller(f.req, f.res as unknown as Response, vi.fn())).rejects.toThrow('generation unavailable');
+  expect(f.query.mock.calls.some(([sql]) => sql.includes('public.edit_task_definition'))).toBe(true);
+  expect(f.query.mock.calls.at(-1)![0]).toBe('ROLLBACK');
+  expect(f.res.json).not.toHaveBeenCalled();
 });
