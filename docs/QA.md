@@ -1,196 +1,225 @@
 # Operations Hub — QA Checklist
 
-Owner: Student C — CI/CD, Infrastructure, and QA  
-Scope: Current local development build  
-Initial status: Not run. This document defines test cases; it does not certify that they pass.
+Owner: Student C — CI/CD, Infrastructure, and QA
+Scope: `main`, with real sign-in and database-backed tasks
+Status: This document defines test cases. It does not certify that they pass; results go in a test run record (section 9).
 
-## 1. Current Scope and Limitations
+## 1. What Is Real and What Is Mock
 
-- The frontend uses Next.js; the backend uses Express and TypeScript.
-- Tasks are connected to the backend API. Other screens primarily use mock data.
-- Tasks are stored in memory. Browser refreshes should preserve changes while the backend stays running; restarting the backend restores seed data.
-- Sign-in is a demo role/brand selection flow stored in localStorage. Real authentication, server-enforced authorization, and tenant isolation are not verified by this checklist.
-- Database persistence and real authentication require separate acceptance tests when implemented.
-- Recurrence and attachment fields do not by themselves prove that scheduling or file uploading is implemented.
-
-References: [Frontend README](../client/README.md), [Backend README](../server/README.md), and [Development Guide](DEVELOPMENT.md).
+| Area | State on `main` | How it is tested |
+| --- | --- | --- |
+| Sign-in | Supabase email and password; profile, role, brand and locations come from `GET /api/me` | Manual (section 5), Playwright `supabase-auth` |
+| Access control | Enforced in PostgreSQL (row-level security and scoped permissions), not only in the UI | SQL verification files in CI, manual isolation cases |
+| Daily tasks | Task instances in the database: list, complete, reopen, readings and notes | Manual, Playwright `supabase-tasks`, SQL files |
+| Task definitions | Created through `POST /api/task-definitions`; no create screen on `main` yet | API cases, SQL files |
+| Task generation | Instances created on definition creation; a daily GitHub Actions job adds the next seven days | SQL files, deployment checks (section 7) |
+| Manager rollup | Dashboard "Task Completion by Location" panel from `GET /api/task-instances/summary` | Manual, route tests, SQL file |
+| Demo mode | Preview role picker with the in-memory `/api/tasks` prototype | Playwright demo suites, `server/test/tasks.test.ts` |
+| Knowledge, Training, Compliance, sales and other dashboard numbers | Mock data | Render and access only; mock numbers are not evidence of integration |
 
 ## 2. Local Setup
 
-Use Node.js 22 or later. Run all commands from the repository root.
+Use Node.js 22 or later and Docker. Run commands from the repository root.
+
+1. Install dependencies: `npm ci`.
+2. Start local Supabase with seed data and configure `server/.env` and `client/.env.local`, following [Local seed data and sign-in](../supabase/README.md#local-seed-data-and-sign-in). The seed account passwords are listed there; do not copy them into test records.
+3. Start the backend: `npm run dev:server`. Start the frontend in a second terminal: `npm run dev:client`.
+4. Open http://localhost:3000. Health check: http://localhost:4000/api/health.
+
+The seed creates task instances from three days before to seven days after the day it runs. Run `npx supabase db reset --local` to restore the seed and move that window.
+
+Seed accounts used below:
+
+| Account | Role | Scope |
+| --- | --- | --- |
+| `alex.chen@opshub.test` | Organization Admin | Both brands (BurgerCraft, Taco Verde) |
+| `maria.santos@opshub.test` | Brand Admin | BurgerCraft, 4 locations |
+| `jordan.lee@opshub.test` | Location Manager | BurgerCraft · Downtown Flagship |
+| `sam.rivera@opshub.test` | Employee | BurgerCraft · Downtown Flagship |
+| `taylor.kim@opshub.test` | Location Manager | Taco Verde · Harbor View |
+
+For API cases, get an access token from local Supabase Auth (use the anon/publishable key from `npx supabase status`):
 
 ```bash
-node -v
-npm ci
+curl -s "$SUPABASE_URL/auth/v1/token?grant_type=password" \
+  -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H "Content-Type: application/json" \
+  -d '{"email":"jordan.lee@opshub.test","password":"<seed password>"}'
 ```
 
-Start the backend in terminal 1:
-
-```bash
-npm run dev:server
-```
-
-Start the frontend in terminal 2:
-
-```bash
-npm run dev:client
-```
-
-- Frontend: http://localhost:3000
-- Health endpoint: http://localhost:4000/api/health
-- Tasks endpoint: http://localhost:4000/api/tasks
-- Default frontend API URL: `http://localhost:4000/api`.
-- No database credentials are needed for the current in-memory implementation.
-
-Use a unique task label for each run, such as `QA-20261009-01-Restock napkins`. Use a date visible in the task screen's current filters. Record IDs returned by the API instead of assuming fixed IDs.
-
-Perform mutations and resets only against a disposable local instance or a designated QA environment. Do not reset shared demonstration data. Stop local services with Ctrl+C after testing.
+Send the returned `access_token` as `Authorization: Bearer <token>`. Mutating tests run only against local Supabase or a designated QA environment, never the shared project's real data.
 
 ## 3. Recording Results
 
-Use these statuses: **Not run**, **Pass**, **Fail**, **Blocked**, and **Not applicable**. Explain blocked or not-applicable cases. A failed case should reference a bug report and evidence.
+Statuses: **Not run**, **Pass**, **Fail**, **Blocked**, **Not applicable**. Explain blocked and not-applicable cases. A failed case links to a bug report (section 10) and evidence.
 
-Priority: **P0** = core flow or release blocker; **P1** = important regression coverage; **P2** = supplementary coverage.
+Priority: **P0** = core flow or release blocker; **P1** = important; **P2** = supplementary.
 
-## 4. Manual Frontend Checklist
+## 4. Automated Checks
+
+| Check | Command | Runs in CI |
+| --- | --- | --- |
+| Frontend lint, backend typecheck, backend tests, builds | `npm run check` | Yes, on every pull request and every push to `main` |
+| Database migrations and SQL verification files | `python3 supabase/tests/location_assignment_concurrency.py` (needs Docker) | Yes, same triggers |
+| Playwright demo suites | `cd e2e && npm test` | No, run manually |
+| Playwright real sign-in and database task suites | `cd e2e && E2E_SUPABASE=1 npm test` (needs local Supabase) | No, run manually |
+
+Record the result of each before a release, with the commit it ran on. A green build is not evidence that a feature works.
+
+## 5. Manual Cases on Local Supabase
+
+### Sign-in and session
 
 | ID | Priority | Steps | Expected result |
 | --- | --- | --- | --- |
-| UI-01 | P0 | Open `/`; select a supported role and brand; enter the app. | Demo entry succeeds without a blank page or unhandled error. |
-| UI-02 | P0 | Open `/tasks` with the backend running. Compare displayed tasks with the API, accounting for active filters. | Tasks load successfully and match the API. |
-| UI-03 | P0 | As an editing-capable role, create a uniquely named task with label, category, and date. Refresh without restarting the backend. | One task is created and remains visible under matching filters after refresh. |
-| UI-04 | P1 | Submit a task with a blank or whitespace-only label, or a missing required date. | Submission is blocked or rejected with useful feedback; no invalid task is created. |
-| UI-05 | P0 | Edit the test task's label, category, and date. Refresh and adjust filters if necessary. | Changes persist in the running backend; unrelated fields remain unchanged. |
-| UI-06 | P0 | Mark the task complete, refresh, then mark it incomplete and refresh. | Each state matches the API after refresh. |
-| UI-07 | P0 | Delete the test task, completing any confirmation shown; refresh. | The task stays absent, and its API lookup returns 404. |
-| UI-08 | P1 | Exercise the date, category, and status filters exposed by the UI; clear them again. | Displayed results match active filters; clearing filters restores the appropriate list. |
-| UI-09 | P1 | Select a date/filter combination with no matching tasks. | A clear empty state appears without an error or stale tasks. |
-| UI-10 | P1 | Open a create/edit dialog, change fields, then cancel or close it. | No changes are saved. Reopening does not unexpectedly reuse abandoned edits. |
-| UI-11 | P1 | Stop the local backend and try loading, creating, updating, and deleting tasks. Restart and reload afterward. | Failures are visible; failed optimistic changes are rolled back or reconciled. The UI does not claim a failed save succeeded. |
-| UI-12 | P1 | Check Dashboard, Knowledge, Training, and Compliance where the selected role permits access. | Screens render and supported controls work. Mock data is not reported as evidence of backend integration. |
-| UI-13 | P1 | Compare task editing controls for a non-editing role and a manager/admin. Test Compliance access for allowed and disallowed roles, including direct navigation. | UI behavior matches documented role rules. This is a UI check, not proof of API authorization. |
-| UI-14 | P1 | Clear the demo session and open a signed-in route directly. | The route guard returns the user to the demo sign-in flow. |
-| UI-15 | P1 | Test at desktop width and approximately 390 px mobile width. Open navigation and the task dialog. | Essential content and actions remain visible and usable; no obstructive overflow occurs. |
-| UI-16 | P2 | Navigate the main task flow using Tab, Shift+Tab, Enter, and Escape where supported. | Focus is visible, controls are reachable, and dialogs can be operated without a mouse. |
-| UI-17 | P1 | Inspect browser console and network requests during the core flow. | No unexplained runtime errors or failed API requests; failures intentionally introduced in UI-11 are recorded separately. |
+| AUTH-01 | P0 | Open `/` signed out. | The sign-in screen asks for email and password; there is no demo role picker. |
+| AUTH-02 | P0 | Sign in as each seed account. | Each lands on the dashboard with their own name, role, brand and location count. |
+| AUTH-03 | P1 | Sign in with a wrong password. | An error appears; the user stays on the sign-in screen. |
+| AUTH-04 | P1 | Reload while signed in; then sign out and open `/dashboard` directly. | The session survives the reload; after sign-out the app returns to sign-in. |
+| AUTH-05 | P1 | As the Organization Admin, switch between BurgerCraft and Taco Verde. | The brand and its location count change. Only the Organization Admin sees the brand switcher. |
+| AUTH-06 | P1 | Sign in as the Taco Verde manager after choosing BurgerCraft on the login screen, if offered. | The user lands in Taco Verde. |
 
-## 5. API Checklist
+### Daily tasks
 
-Base URL: `http://localhost:4000`. Use `Content-Type: application/json` for JSON request bodies. Each mutating test must own its fixtures and clean up afterward.
-
-Example valid create body:
-
-```json
-{
-  "label": "QA-20261009-01-Restock napkins",
-  "cat": "Closing",
-  "date": "2026-10-09"
-}
-```
-
-| ID | Priority | Request / scenario | Expected result |
+| ID | Priority | Steps | Expected result |
 | --- | --- | --- | --- |
-| API-01 | P0 | `GET /api/health` | 200 and `{ "status": "ok" }`. |
-| API-02 | P0 | `POST /api/tasks` with a valid body. | 201; response contains a generated ID and the submitted fields. |
-| API-03 | P0 | `GET /api/tasks/:id` for the created task. | 200; returned values match the created task. |
-| API-04 | P0 | `PATCH /api/tasks/:id` with `{ "done": true }`. | 200; `done` is true and unrelated fields are preserved. |
-| API-05 | P0 | `DELETE /api/tasks/:id`, then retrieve it. | DELETE returns 204 with no body; subsequent GET returns 404. |
-| API-06 | P1 | Omit each required field (`label`, `cat`, `date`) in separate create requests. | 400 with validation details; no task is created. |
-| API-07 | P1 | Submit blank/whitespace labels; test labels of 500 and 501 non-whitespace characters. | Blank labels and 501-character labels are rejected; 500 characters are accepted with otherwise valid input. |
-| API-08 | P1 | Submit an unsupported category or a string instead of a boolean for `done`. | 400 with a useful validation error. |
-| API-09 | P1 | Submit a malformed date or an invalid time such as `25:00`. | 400. Also probe impossible calendar dates and report acceptance as a validation concern rather than assuming strict calendar validation. |
-| API-10 | P1 | Submit an unsupported recurrence, a recurrence day outside 0–6, or non-string attachment entries. | 400; invalid values are not stored. |
-| API-11 | P1 | Send an empty PATCH body; separately send malformed JSON. | 400 with a structured error. |
-| API-12 | P1 | GET/PATCH/DELETE with ID `abc`, `0`, or `-1`; use a valid PATCH body. | 400 because the ID must be a positive integer. |
-| API-13 | P1 | GET/PATCH/DELETE a confirmed absent positive integer ID; use a valid PATCH body. | 404 with an error message. |
-| API-14 | P1 | Create fixtures across dates, categories, and completion states; query `date`, `from`, `to`, `cat`, and `done`, separately and together. | Every result satisfies the filters. Verify range boundaries with fixtures before, on, and after each boundary. |
-| API-15 | P1 | Query with an invalid category. | 400. Invalid date-query and `done` values need separately agreed behavior; record current handling without assuming rejection. |
-| API-16 | P1 | Request an unknown API route. | 404 with a structured error object. |
-| API-17 | P2 | On an isolated local instance, mutate tasks and call `POST /api/tasks/reset`. | 200 with restored seed tasks; mutations are removed. |
-| API-18 | P1 | Refresh the frontend after a mutation, then separately restart the backend. | Refresh preserves the mutation; backend restart restores seed data as currently documented. |
+| TASK-01 | P0 | As the employee, open Tasks. | Today's tasks for Downtown Flagship appear, grouped by shift; timed tasks show local times. |
+| TASK-02 | P0 | As the employee, complete an open task; reload. | The task stays completed with who completed it and when. |
+| TASK-03 | P0 | As the employee, try to reopen a completed task. | Reopening is not available. |
+| TASK-04 | P0 | As the location manager, reopen that task; reload. | The task is open again. |
+| TASK-05 | P1 | Complete a task that asks for a reading with a value outside its bounds; then a valid value with notes. | The out-of-bounds value is rejected with a message; the valid value and notes are saved and shown. |
+| TASK-06 | P1 | Use Previous day, Next day and Today. | The list changes to that day; past days show completion history. |
+| TASK-07 | P1 | As the Brand Admin, open Tasks and choose each location. | All four BurgerCraft locations are listed; tasks are view only (no completing). |
+| TASK-08 | P1 | Complete the same task in two browser windows at about the same time. | One succeeds; the other shows a conflict or refreshes to completed. No duplicate completion. |
 
-Error responses should use `{ "error": { "message": "..." } }`, with `details` where validation supplies them. Avoid matching entire error strings unless exact wording is part of the agreed contract.
+### Manager rollup (dashboard)
 
-## 6. Automated Regression Plan
+| ID | Priority | Steps | Expected result |
+| --- | --- | --- | --- |
+| RPT-01 | P0 | Sign in as the location manager and open the dashboard. | "Task Completion by Location" shows only Downtown Flagship, with completed, open and total counts for today. |
+| RPT-02 | P0 | Sign in as the Brand Admin. | All four BurgerCraft locations appear, including any with no tasks ("No tasks scheduled"). No Taco Verde location appears. |
+| RPT-03 | P1 | Sign in as the Organization Admin. | Locations from both brands appear. |
+| RPT-04 | P0 | Sign in as the employee. | The rollup panel is not shown. |
+| RPT-05 | P0 | As the employee complete a task, then refresh the manager's dashboard. | The manager's completed and open counts change by one. |
+| RPT-06 | P1 | Compare one location's counts with its task list for today. | The numbers match. |
 
-The following tests are proposed work, not existing test commands:
+### Access and isolation
 
-1. Add API integration tests for API-01 through API-16, starting with CRUD and invalid input. Use an isolated process or explicitly reset local store state between cases; avoid concurrent tests sharing mutable fixtures.
-2. Add one browser end-to-end test: demo sign-in → Tasks → create → refresh → edit → complete → delete → verify absence.
-3. Add an API-failure browser case to verify error feedback and optimistic-update recovery.
-4. Run API and browser tests on pull requests alongside existing checks. Start both services and wait for readiness before browser tests; retain failure logs, screenshots, and traces.
+| ID | Priority | Steps | Expected result |
+| --- | --- | --- | --- |
+| ACC-01 | P0 | As the Taco Verde manager, open Tasks and the dashboard. | Only Harbor View and Taco Verde data appear; no BurgerCraft task or location. |
+| ACC-02 | P0 | As the employee, open Compliance directly by URL. | The user is redirected; Compliance is not in the menu. |
+| ACC-03 | P0 | As the employee, call `GET /api/task-instances?locationId=<Harbor View id>&date=<today>`. | 403 `TASK_OPERATION_FORBIDDEN`. |
+| ACC-04 | P0 | As the employee, call `GET /api/task-instances/summary?date=<today>`. | 403 `REPORT_FORBIDDEN`. |
+| ACC-05 | P0 | As the BurgerCraft manager, complete a Harbor View task instance by ID through the API. | 403; the task stays open. |
+| ACC-06 | P1 | Deactivate a test user or remove their location assignment in local Studio; reload the app as that user. | They lose access to that location's tasks and rollup. |
 
-Use unique fixture names and explicit cleanup. Do not assume seed dates equal today's date. Do not silently skip failed tests or label build success as functional-test success.
+### API
 
-## 7. Existing Checks and Deployment Smoke Test
+| ID | Priority | Request | Expected result |
+| --- | --- | --- | --- |
+| API-01 | P0 | `GET /api/health` | 200 `{ "status": "ok" }`. |
+| API-02 | P0 | `GET /api/me` with and without a token. | 200 with profile and access; 401 without a token. |
+| API-03 | P1 | `GET /api/task-instances` with a bad `locationId`, a bad date such as `2026-02-30`, or no token. | 400 `INVALID_LOCATION_ID` or `INVALID_DATE`; 401 without a token. |
+| API-04 | P0 | `POST /api/task-instances/:id/complete` twice for the same task. | 200, then 409 `TASK_STATE_CONFLICT`. |
+| API-05 | P0 | `POST /api/task-instances/:id/reopen` as the manager, then as the employee on another completed task. | 200 for the manager; 403 for the employee. |
+| API-06 | P1 | Complete with a non-number `recordedValue`, notes over 2000 characters, or an unknown body field. | 400; nothing is saved. |
+| API-07 | P0 | As the location manager, `POST /api/task-definitions` for their own location, starting today. | 201; new instances for that location appear in `GET /api/task-instances`. |
+| API-08 | P0 | Repeat API-07 as the employee, and as the manager for a Taco Verde location. | 403 both times; nothing is created. |
+| API-09 | P1 | `GET /api/task-instances/summary` with a missing or impossible date. | 400 `INVALID_DATE`. |
 
-Run the existing checks from the repository root:
+### General UI
 
-```bash
-npm run check
-```
+| ID | Priority | Steps | Expected result |
+| --- | --- | --- | --- |
+| UI-01 | P1 | Repeat AUTH-02, TASK-01 and RPT-01 at about 390 px wide. | Navigation, task list and rollup are usable without sideways scrolling. |
+| UI-02 | P1 | Stop the backend and open Tasks and the dashboard; restart it and retry. | Clear errors with Retry; the UI never claims a failed save succeeded. |
+| UI-03 | P1 | Watch the browser console and network tab during the core flows. | No unexplained errors or failed requests. |
+| UI-04 | P2 | Complete a task using only the keyboard. | Controls are reachable and focus is visible. |
+| UI-05 | P1 | Open Knowledge, Training and Compliance with allowed roles. | Each renders; mock data is noted as mock in the results. |
 
-This runs frontend lint, backend type checking, and workspace builds. It does not currently run the proposed functional tests.
+### Demo mode
 
-For an approved preview/staging deployment:
+Run without the Supabase variables in `client/.env.local`. The Playwright demo suites and `server/test/tasks.test.ts` cover the prototype in detail.
 
-- [ ] Record the deployment URL and source commit.
-- [ ] Confirm the deployed API URL points to the intended backend, not localhost.
-- [ ] Confirm the frontend origin is permitted by the backend's CORS configuration.
-- [ ] Verify health, demo entry, and task loading.
-- [ ] If the environment is designated for QA mutations, repeat the core task flow using disposable data.
-- [ ] Record frontend and backend deployment status separately.
+| ID | Priority | Steps | Expected result |
+| --- | --- | --- | --- |
+| DEMO-01 | P2 | Enter with the preview role picker; create, complete and delete a task. | The prototype works and does not touch the database. |
 
-Vercel deployment is handled by the existing GitHub integration described in the development guide. A successful frontend deployment alone does not verify backend availability.
+## 6. Cases to Add When Open Pull Requests Merge
 
-## 8. Test Run Record
+These features are in pull requests #22–#27, not on `main` yet. Write full cases for each once it merges:
 
-Copy this section for each run. All checklist cases begin as **Not run**.
+- Task creation and dashboard changes (#22): create a task from the UI; the rollup panel still appears for managers.
+- Deactivating task definitions (#23, #25): future open tasks are cancelled, completed history stays, and the rollup no longer counts cancelled tasks.
+- Editing task definitions (#27): changes affect future tasks only, as documented.
+- Store invitations and access (#24, #26): an invited employee can sign in to the right store; revoked access is removed at once.
+
+## 7. Deployment Checks
+
+Run after a merge to `main` and before the final demo.
+
+- [ ] **CI on `main`** passes on the commit being released.
+- [ ] **Deploy database** ran for every merge that changed `supabase/migrations/`, both jobs passed, and the dry-run list matched the new migrations.
+- [ ] **Generate task instances** ran in the last day without failures; tomorrow's tasks exist on the shared project.
+- [ ] **Vercel**: frontend and backend production deployments are Ready for the same commit; record both URLs.
+- [ ] The deployed frontend calls the deployed backend, not localhost, and CORS allows it.
+- [ ] Smoke test on the deployed app with a designated test account: sign in, open Tasks, open the dashboard.
+- [ ] No passwords, keys or seed accounts exist in the shared project or in the repository.
+
+## 8. Known Gaps
+
+- Overdue rules are not decided ([task-recurrence.md](task-recurrence.md)), so the rollup shows open tasks, not overdue ones.
+- Playwright suites do not run in CI; they need a local stack.
+- Full Supabase-authenticated HTTP tests for task-definition creation do not exist yet.
+- Knowledge, Training, Compliance and sales figures are mock data.
+
+## 9. Test Run Record
+
+Copy this section for each run. Every case starts as **Not run**.
 
 | Field | Value |
 | --- | --- |
 | Tester | |
 | Date and time | |
-| Commit / source snapshot | |
+| Commit | |
 | Environment and URLs | |
-| Browser / operating system | |
-| Role and brand | |
-| Fixture prefix | |
-| Existing checks result | |
+| Browser and operating system | |
+| Automated checks result (section 4) | |
 
 | Case ID | Status | Actual result / evidence | Bug reference |
 | --- | --- | --- | --- |
-| UI-01 | Not run | | |
+| AUTH-01 | Not run | | |
+| TASK-01 | Not run | | |
+| RPT-01 | Not run | | |
+| ACC-01 | Not run | | |
 | API-01 | Not run | | |
 
-Add a row for every case executed or explicitly excluded. Summarize pass, fail, blocked, not-applicable, and not-run counts.
+Add a row for every case run or excluded, then total the pass, fail, blocked, not-applicable and not-run counts.
 
-## 9. Bug Report Template
+## 10. Bug Report Template
 
 ```text
 Title:
 Severity / user impact:
 Environment and commit:
 Related test case:
-Preconditions and test data:
+Account and role used:
 Steps to reproduce:
 1.
 2.
 3.
 Expected result:
 Actual result:
-Evidence (screenshot, request/response, or relevant log):
-Reproduction frequency:
+Evidence (screenshot, request/response, or log):
+How often it happens:
 ```
 
-Remove credentials and personal information from evidence. Retest fixed bugs and rerun affected core flows.
+Remove tokens, passwords and personal information from evidence. Retest fixed bugs and rerun the affected P0 cases.
 
-## 10. Completion Criteria
+## 11. Release Criteria
 
-- [ ] Existing lint, type checks, and builds pass.
-- [ ] Every applicable P0 case passes.
-- [ ] P1 failures and blocked cases are documented and reviewed before release.
-- [ ] Core task changes are verified through both UI and API results.
-- [ ] Test fixtures are cleaned up and reset operations are limited to isolated environments.
-- [ ] The report identifies untested functionality and current demo limitations.
-- [ ] No claim of real authentication, cross-brand isolation, or durable persistence is made without corresponding implementation and tests.
+- [ ] All automated checks in section 4 pass on the release commit.
+- [ ] Every P0 case passes.
+- [ ] Every P1 failure or blocked case has a bug report the team has reviewed.
+- [ ] Deployment checks in section 7 are complete.
+- [ ] The run record names what was not tested, including the known gaps in section 8.

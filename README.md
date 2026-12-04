@@ -21,7 +21,7 @@ npm run dev:client     # terminal 2 → http://localhost:3000
 ## Before opening a pull request
 
 ```bash
-npm run check          # frontend lint + backend typecheck + full build (same as CI)
+npm run check          # frontend lint + backend typecheck + backend tests + full build (CI also runs the database tests)
 ```
 
 ## Docs
