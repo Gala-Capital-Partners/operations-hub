@@ -64,6 +64,8 @@ Do not use privileged credentials unless they are actually required.
 
 GitHub Actions should test the frontend and backend and run the relevant build checks on pull requests. All required tests and build checks must pass before merging into `main`.
 
+The **CI** workflow runs on every pull request, whatever branch it targets, so stacked pull requests based on another feature branch are checked too. It also runs on every push to `main`. It has four jobs: frontend lint and build, backend typecheck and build, backend tests, and database migrations with the SQL verification files. `npm run check` covers the first three locally; the database job needs Docker (see [Supabase README](../supabase/README.md#fresh-database-and-concurrency-verification)).
+
 Vercel handles deployment through the existing GitHub integration. Changes merged into `main` trigger a Vercel build and, if successful, update the hosted application. A separate GitHub Actions deployment job is not needed for the applications.
 
 Database migrations are the exception: merging a change under `supabase/migrations/` into `main` runs the **Deploy database** workflow, which applies the migrations to the shared Supabase project. See [Supabase README](../supabase/README.md#deploying-to-the-shared-project).
