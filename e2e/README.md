@@ -96,6 +96,11 @@ and checks loss of access after revocation.
 - Failed runs keep a screenshot, video and trace in `test-results/`
   (`npx playwright show-trace <path-to-trace.zip>` replays the run step by step).
 
+The task-definition editing scenario creates a recurring definition and edits its
+future schedule. Use a disposable seeded local stack with the edit migration.
+From this directory, run
+`E2E_SUPABASE=1 E2E_DEFINITION_EDIT=1 npx playwright test supabase-definition-edit`.
+
 The real sign-in suite also covers Harbor Kitchen, a synthetic brand in a separate
 organization. The local onboarding seed assigns its manager two stores and gives
 Harbor Central one task for the Los Angeles date when the seed runs. Harbor West

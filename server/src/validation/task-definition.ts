@@ -128,6 +128,7 @@ function isFiniteNumber(value: unknown): value is number {
  */
 export function validateTaskDefinitionBody(
   body: NormalizedTaskDefinitionBody,
+  editing = false,
 ): ValidationResult {
   const invalid = (
     field: TaskDefinitionField,
@@ -180,7 +181,9 @@ export function validateTaskDefinitionBody(
   if (scheduleMode !== 'all_day' && scheduleMode !== 'timed') {
     return invalid('scheduleMode', 'scheduleMode must be all_day or timed.');
   }
-  if (!Array.isArray(scheduledTimes) || !scheduledTimes.every(isTime)) {
+  const validTime = (value: unknown): value is string => isTime(value) ||
+    (editing && typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?$/.test(value));
+  if (!Array.isArray(scheduledTimes) || !scheduledTimes.every(validTime)) {
     return invalid('scheduledTimes', 'scheduledTimes must be an array of HH:mm times from 00:00 through 23:59.');
   }
   if (new Set(scheduledTimes).size !== scheduledTimes.length) {
@@ -192,7 +195,7 @@ export function validateTaskDefinitionBody(
   if (scheduleMode === 'timed' && scheduledTimes.length === 0) {
     return invalid('scheduledTimes', 'Timed tasks must have at least one scheduled time.');
   }
-  if (dueTime !== null && !isTime(dueTime)) {
+  if (dueTime !== null && !validTime(dueTime)) {
     return invalid('dueTime', 'dueTime must be null or a time in HH:mm format.');
   }
   if (scheduleMode === 'timed' && dueTime !== null) {

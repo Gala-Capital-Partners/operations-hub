@@ -192,6 +192,40 @@ try:
         assert counts.stdout.strip() == expected_rows + '|0', counts.stdout
         print('PASS: ' + first + ' commits first; no future open occurrence survives', flush=True)
 
+    # An edit replaces future open snapshots at the same slot. A scheduler
+    # that was already holding the lock commits first, or gets a stale version.
+    for first in ('scheduler', 'edit'):
+        definition_id = str(uuid.uuid4())
+        today = "(now() AT TIME ZONE 'UTC')::date"
+        sql(f"""INSERT INTO public.task_definitions(id,brand_id,location_id,created_by,name,
+            description,category,start_date,recurrence_rule) VALUES ('{definition_id}','{ids['brand']}',
+            '{ids['location']}','{ids['manager']}','Original','','Opening',{today},'FREQ=DAILY');""")
+        version_query = f"SELECT definition_version FROM public.scheduler_active_task_definitions() WHERE id='{definition_id}'"
+        token = sql(version_query).stdout.strip()
+        scheduler = ("SET LOCAL ROLE operations_hub_scheduler; "
+                     f"SELECT public.scheduler_generate_task_instances('{definition_id}',ARRAY[{today}+1],'{token}');")
+        edit = ("SET LOCAL ROLE operations_hub_runtime; " + actor('manager') +
+                f"SELECT edit_revision FROM public.edit_task_definition('{ids['brand']}','{ids['location']}',"
+                f"'Updated','','Opening','FREQ=DAILY',{today},NULL,'all_day','{{}}',NULL,NULL,NULL,NULL,'{definition_id}',0);")
+        scheduler_first = first == 'scheduler'
+        a = open_a(scheduler if scheduler_first else edit)
+        b = competing(edit if scheduler_first else scheduler, 'edit-race-' + first)
+        finish_a(a)
+        out, err = b.communicate(timeout=15)
+        if scheduler_first:
+            assert b.returncode == 0, err
+        else:
+            assert b.returncode and 'Definition changed' in err, (out, err)
+        token = sql(version_query).stdout.strip()
+        generate = (f"SELECT public.scheduler_generate_task_instances('{definition_id}', "
+                    f"ARRAY[{today},{today}+1],'{token}');")
+        assert sql(generate).stdout.strip() == '1'
+        assert sql(generate).stdout.strip() == '0'
+        rows = sql(f"SELECT name_snapshot FROM public.task_instances WHERE definition_id='{definition_id}' "
+                   "AND cancelled_at IS NULL;").stdout.strip()
+        assert rows == 'Updated', rows
+        print('PASS: ' + first + ' commits first; one revised future slot and no new slot today', flush=True)
+
     # Definition writers share identity locks and must recheck after waiting.
     create_definition = (
         "SELECT public.create_task_definition("

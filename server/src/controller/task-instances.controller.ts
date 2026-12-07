@@ -43,7 +43,7 @@ const readQuery = `
   FROM public.task_instances AS t
   WHERE t.location_id = $1
     AND t.scheduled_day = $2
-    -- Future occurrences cancelled by definition deactivation are kept for
+    -- Future occurrences cancelled by an edit or deactivation are kept for
     -- audit but are not part of any checklist.
     AND t.cancelled_at IS NULL
   ORDER BY t.scheduled_at, t.id
@@ -194,7 +194,7 @@ function mapTaskWriteError(err: unknown) {
       return {
         status: 409,
         code: 'TASK_STATE_CONFLICT',
-        // Already in the requested state, or cancelled by deactivation.
+        // Already in the requested state, or the occurrence was cancelled.
         message: 'Task cannot be changed in its current state. Refresh and try again.',
       };
 
