@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, type ReactNode } from 'react'
 import { useSession } from '@/components/session-provider'
 import { Shell } from '@/components/shell'
+import { peopleLocations } from '@/lib/auth'
 import { getNavItems } from '@/lib/config'
 import type { Screen } from '@/lib/types'
 
@@ -14,7 +15,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const { session, ready, logout, setRole, setBrand } = useSession()
 
   const screen = (pathname.split('/')[1] || 'dashboard') as Screen
-  const allowed = session ? getNavItems(session.role).some(item => item.id === screen) : false
+  const allowed = session ? getNavItems(session.role, session.mode === 'supabase' && peopleLocations(session.account, session.brand).length > 0).some(item => item.id === screen) : false
 
   useEffect(() => {
     if (!ready) return

@@ -1,5 +1,7 @@
 import { type Brand, type NavItem, type Role } from '@/lib/types'
 
+export const DEFAULT_BRAND_ACCENT = '#0f766e'
+
 export const BRANDS: Record<Brand, { name: string; short: string; accent: string; bg: string; locations: number }> = {
   burgercraft: { name: 'BurgerCraft', short: 'BC', accent: '#EA5A0C', bg: '#FFF7ED', locations: 52 },
   tacoverde: { name: 'Taco Verde', short: 'TV', accent: '#15803D', bg: '#F0FDF4', locations: 38 },
@@ -28,6 +30,8 @@ export const DAY_LABELS_CONST = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'
 // Must match DEMO_TODAY in server/src/data/tasks.seed.ts.
 export const TODAY = '2026-08-19'
 
-export function getNavItems(role: Role): NavItem[] {
-  return NAV_ITEMS.filter(item => item.roles.includes(role))
+export function getNavItems(role: Role, showPeople = false): NavItem[] {
+  const items = NAV_ITEMS.filter(item => item.roles.includes(role))
+  if (showPeople) items.push({ id: 'people', label: 'People', roles: ['corporate', 'brand', 'manager'] })
+  return items
 }
