@@ -5,6 +5,7 @@ import { fetchMe, type MeResponse } from '@/lib/api/me'
 import { ApiError } from '@/lib/api/tasks'
 import { brandFromAccess, initialsOf, roleFromAccess } from '@/lib/auth'
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase'
+import { BRANDS } from '@/lib/config'
 import type { Brand, Role } from '@/lib/types'
 
 /**
@@ -29,7 +30,7 @@ export type Account = {
 
 export type Session =
   | { mode: 'demo'; role: Role; brand: Brand }
-  | { mode: 'supabase'; role: Role; brand: Brand; account: Account }
+  | { mode: 'supabase'; role: Role; brand: string; account: Account }
 
 type SessionContextValue = {
   session: Session | null
@@ -39,11 +40,11 @@ type SessionContextValue = {
   realAuth: boolean
   login: (role: Role, brand: Brand) => void
   /** Real sign-in. Throws an Error with a user-facing message on failure. */
-  loginWithPassword: (email: string, password: string, preferredBrand?: Brand) => Promise<void>
-  loadAccount: (accessToken: string, preferredBrand?: Brand) => Promise<void>
+  loginWithPassword: (email: string, password: string, preferredBrand?: string) => Promise<void>
+  loadAccount: (accessToken: string, preferredBrand?: string) => Promise<void>
   logout: () => void
   setRole: (role: Role) => void
-  setBrand: (brand: Brand) => void
+  setBrand: (brand: string) => void
 }
 
 const STORAGE_KEY = 'opshub.session'
@@ -70,7 +71,7 @@ function writeStored(s: Session | null) {
   }
 }
 
-async function accountSession(accessToken: string, preferredBrand?: Brand): Promise<Session> {
+async function accountSession(accessToken: string, preferredBrand?: string): Promise<Session> {
   const me = await fetchMe(accessToken)
   const role = roleFromAccess(me)
   const brand = brandFromAccess(me, preferredBrand)
@@ -156,12 +157,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe()
   }, [update])
 
-  const loadAccount = useCallback(async (accessToken: string, preferredBrand?: Brand) => {
+  const loadAccount = useCallback(async (accessToken: string, preferredBrand?: string) => {
     update(await accountSession(accessToken, preferredBrand))
   }, [update])
 
   const loginWithPassword = useCallback(
-    async (email: string, password: string, preferredBrand?: Brand) => {
+    async (email: string, password: string, preferredBrand?: string) => {
       const supabase = getSupabase()
       if (!supabase) throw new Error('Sign-in is not configured.')
 
@@ -200,9 +201,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Real users' roles come from the database; only the demo can switch roles.
       setRole: role => session?.mode === 'demo' && update({ ...session, role }),
       setBrand: brand => {
-        if (!session) return
-        if (session.mode === 'supabase' && !session.account.brands.some(b => b.slug === brand)) return
-        update({ ...session, brand })
+        if (session?.mode === 'supabase' && session.account.brands.some(b => b.slug === brand)) {
+          update({ ...session, brand })
+        } else if (session?.mode === 'demo' && Object.hasOwn(BRANDS, brand)) {
+          update({ ...session, brand: brand as Brand })
+        }
       },
     }),
     [session, ready, update, loginWithPassword, loadAccount],
