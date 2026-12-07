@@ -30,6 +30,8 @@ export const DAY_LABELS_CONST = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'
 // Must match DEMO_TODAY in server/src/data/tasks.seed.ts.
 export const TODAY = '2026-08-19'
 
-export function getNavItems(role: Role): NavItem[] {
-  return NAV_ITEMS.filter(item => item.roles.includes(role))
+export function getNavItems(role: Role, showPeople = false): NavItem[] {
+  const items = NAV_ITEMS.filter(item => item.roles.includes(role))
+  if (showPeople) items.push({ id: 'people', label: 'People', roles: ['corporate', 'brand', 'manager'] })
+  return items
 }

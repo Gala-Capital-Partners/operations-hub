@@ -79,6 +79,14 @@ configured, stop it first so Playwright starts a client in the right mode.
 - Past days can be browsed; a brand admin browses every brand location read-only with an All Locations rollup
 - A Taco Verde manager sees only Taco Verde tasks
 
+**People invitations** (`tests/supabase-invitations.spec.ts`)
+
+Use a disposable seeded local stack with the invitation migration, a configured backend
+`INVITATION_ACCEPT_URL`, and that client URL in Supabase's redirect allowlist.
+Set `E2E_SUPABASE=1` and `E2E_INVITATION_INBOX` to the local Mailpit URL.
+The test creates a synthetic Auth account, accepts the email link in a second browser,
+and checks loss of access after revocation.
+
 ## Notes
 
 - The API keeps tasks in memory, so each test calls `POST /api/tasks/reset` first and tests run one at a time.

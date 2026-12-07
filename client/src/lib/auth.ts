@@ -1,3 +1,4 @@
+import type { Account } from '@/components/session-provider'
 import type { MeResponse } from '@/lib/api/me'
 import type { Role } from '@/lib/types'
 
@@ -62,4 +63,14 @@ export function brandLocations<L extends { brandId: string; name: string; storeN
   return account.locations
     .filter(l => l.brandId === brandId)
     .sort((a, b) => (a.storeNumber ?? a.name).localeCompare(b.storeNumber ?? b.name))
+}
+
+export function peopleLocations(
+  account: Pick<Account, 'brands' | 'locations' | 'permissions'>,
+  brand: string,
+) {
+  return brandLocations(account, brand).filter(location =>
+    canAtLocation(account, 'users.invite', location.id) &&
+    canAtLocation(account, 'role_assignments.manage', location.id)
+  )
 }

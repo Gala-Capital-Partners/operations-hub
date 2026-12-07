@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { fetchMe, type MeResponse } from '@/lib/api/me'
+import { ApiError } from '@/lib/api/tasks'
 import { brandFromAccess, initialsOf, roleFromAccess } from '@/lib/auth'
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase'
 import { BRANDS } from '@/lib/config'
@@ -39,7 +40,8 @@ type SessionContextValue = {
   realAuth: boolean
   login: (role: Role, brand: Brand) => void
   /** Real sign-in. Throws an Error with a user-facing message on failure. */
-  loginWithPassword: (email: string, password: string, preferredBrand?: Brand) => Promise<void>
+  loginWithPassword: (email: string, password: string, preferredBrand?: string) => Promise<void>
+  loadAccount: (accessToken: string, preferredBrand?: string) => Promise<void>
   logout: () => void
   setRole: (role: Role) => void
   setBrand: (brand: string) => void
@@ -69,11 +71,12 @@ function writeStored(s: Session | null) {
   }
 }
 
-function sessionFromAccess(me: MeResponse, preferredBrand?: string): Session {
+async function accountSession(accessToken: string, preferredBrand?: string): Promise<Session> {
+  const me = await fetchMe(accessToken)
   const role = roleFromAccess(me)
   const brand = brandFromAccess(me, preferredBrand)
   if (!role || !brand) {
-    throw new Error('Your account has no role assignment yet. Ask your administrator for access.')
+    throw new ApiError('Your account has no role assignment yet. Ask your administrator for access.', 403)
   }
   return {
     mode: 'supabase',
@@ -106,7 +109,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabase()
 
     // A session must match how sign-in is configured right now.
-    const usable = stored && (stored.mode === 'supabase') === isSupabaseConfigured ? stored : null
+    const usable = window.location.pathname !== '/accept-invitation' && stored && (stored.mode === 'supabase') === isSupabaseConfigured ? stored : null
 
     if (!usable || usable.mode === 'demo' || !supabase) {
       if (stored && !usable) writeStored(null)
@@ -118,20 +121,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     // Real session: only keep it if Supabase still has a signed-in user.
     let cancelled = false
-    const restore = async () => {
-      let next: Session | null = null
+    async function restore() {
+      let identityMatched = false
       try {
-        const { data } = await supabase.auth.getSession()
-        if (data.session && usable?.mode === 'supabase' && data.session.user.id === usable.account.userId) {
-          const me = await fetchMe(data.session.access_token)
-          next = sessionFromAccess(me, usable.brand)
+        const { data, error } = await supabase!.auth.getSession()
+        if (error && (!error.status || error.status >= 500 || error.status === 429)) throw error
+        if (!data.session || usable?.mode !== 'supabase' || data.session.user.id !== usable.account.userId) {
+          if (!cancelled) update(null)
+          return
         }
-      } catch {
-        // Return to sign-in if the saved account's access cannot be confirmed.
-      }
-      if (!cancelled) {
-        update(next)
-        setReady(true)
+        identityMatched = true
+        const refreshed = await accountSession(data.session.access_token, usable.brand)
+        if (!cancelled) update(refreshed)
+      } catch (err) {
+        if (cancelled) return
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) update(null)
+        else if (identityMatched) setSession(usable)
+        // Keep the saved account for the next reload on temporary failures.
+        // Only display it when the authenticated identity has been checked.
+      } finally {
+        if (!cancelled) setReady(true)
       }
     }
     void restore()
@@ -148,8 +157,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe()
   }, [update])
 
+  const loadAccount = useCallback(async (accessToken: string, preferredBrand?: string) => {
+    update(await accountSession(accessToken, preferredBrand))
+  }, [update])
+
   const loginWithPassword = useCallback(
-    async (email: string, password: string, preferredBrand?: Brand) => {
+    async (email: string, password: string, preferredBrand?: string) => {
       const supabase = getSupabase()
       if (!supabase) throw new Error('Sign-in is not configured.')
 
@@ -163,15 +176,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const me = await fetchMe(data.session.access_token)
-        update(sessionFromAccess(me, preferredBrand))
+        await loadAccount(data.session.access_token, preferredBrand)
       } catch (err) {
         // Don't leave a Supabase login behind without an app session.
         await supabase.auth.signOut().catch(() => undefined)
         throw err instanceof Error ? err : new Error('Sign-in failed. Please try again.')
       }
     },
-    [update],
+    [loadAccount],
   )
 
   const value = useMemo<SessionContextValue>(
@@ -181,6 +193,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       realAuth: isSupabaseConfigured,
       login: (role, brand) => update({ mode: 'demo', role, brand }),
       loginWithPassword,
+      loadAccount,
       logout: () => {
         if (session?.mode === 'supabase') getSupabase()?.auth.signOut().catch(() => undefined)
         update(null)
@@ -195,7 +208,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [session, ready, update, loginWithPassword],
+    [session, ready, update, loginWithPassword, loadAccount],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
